@@ -635,6 +635,37 @@
   }
   .sd-sum b{font-variant-numeric:tabular-nums;}
 
+  /* v50 收入占比图例可点 + 收入每日明细 */
+  .im-legend{cursor:pointer; transition:background .15s; border-radius:8px;}
+  .im-legend:hover{background:var(--cream2);}
+  .im-legend:focus-visible{outline:2px solid var(--mint-deep); outline-offset:1px;}
+  .im-go{color:var(--mint-deep); font-size:15px; font-weight:700;}
+  .id-day{
+    display:flex; align-items:center; gap:10px; padding:12px; margin-bottom:8px;
+    background:var(--cream2); border:1px solid var(--line2); border-radius:12px;
+    cursor:pointer; font:inherit; color:var(--ink); width:100%; text-align:left;
+  }
+  .id-day:hover{border-color:var(--mint);}
+  .id-date{flex:0 0 54px; font-size:13px; font-weight:700; color:var(--ink-soft); line-height:1.3;}
+  .id-date small{display:block; font-size:10.5px; opacity:.75;}
+  .id-sum{flex:1; font-size:14px; font-weight:700;}
+  .id-cnt{color:var(--ink-soft); font-size:11.5px; font-weight:600; margin-left:6px;}
+  .id-amt{font-size:15px; font-weight:800; color:var(--income); font-variant-numeric:tabular-nums;}
+  .id-items{margin:-4px 0 10px; padding:0 12px 4px 66px;}
+  .id-item{display:flex; gap:10px; align-items:center; padding:6px 0; border-bottom:1px dashed var(--line2); font-size:12.5px;}
+  .id-item .d{flex:1; min-width:0; color:var(--ink);}
+  .id-item .d small{display:block; color:var(--ink-soft); font-size:11px;}
+  .id-item .a{font-variant-numeric:tabular-nums; font-weight:700; color:var(--ink);}
+  .id-net{background:#EAF7F0; border:1px solid var(--mint); border-radius:12px; padding:12px; margin-bottom:12px;}
+  .id-net .l{font-size:12px; color:var(--mint-deep); font-weight:700;}
+  .id-net .v{font-size:22px; font-weight:800; color:var(--mint-deep); font-variant-numeric:tabular-nums;}
+  .id-flow{display:flex; gap:10px; align-items:flex-start; padding:9px 0; border-bottom:1px solid var(--line2); font-size:13px;}
+  .id-flow .dt{flex:0 0 52px; color:var(--ink-soft); font-size:12px; font-variant-numeric:tabular-nums;}
+  .id-flow .fm{flex:1; min-width:0;}
+  .id-flow .ttl{font-weight:700; color:var(--ink);}
+  .id-flow .nt{font-size:11.5px; color:var(--ink-soft);}
+  .id-flow .am{font-variant-numeric:tabular-nums; font-weight:800; white-space:nowrap;}
+
  .bottomtab{
       display:flex; position:fixed; bottom:0; left:0; right:0; z-index:50;
       background:#FFFCF6; backdrop-filter:blur(8px);
@@ -1016,6 +1047,16 @@
   <div class="sheet-body" id="settleBody"></div>
 </div>
 
+<!-- v50 收入每日明细：从收支占比图的收入图例点进来 -->
+<div class="sheet-overlay" id="incomeDaySheet" style="display:none" aria-hidden="true">
+  <div class="sheet-head">
+    <button class="sheet-back" id="incomeDayBack" type="button">‹ 返回</button>
+    <div class="sheet-title" id="incomeDayTitle">收入每日明细</div>
+    <span class="sheet-spacer"></span>
+  </div>
+  <div class="sheet-body" id="incomeDayBody"></div>
+</div>
+
 <!-- 底部Tab -->
 <nav class="bottomtab">
   <div class="bt active" data-view="record"><span id="icPen2"></span>记账</div>
@@ -1207,7 +1248,7 @@ let S = { settings:null, tx:[], error:null, ready:false };
    - gist:  你的私有 Gist + 带 gist 权限的 Token，手机/网页共享同一份 JSON（ledger-data.json） */
 const KEY_TX='wb_ledger_tx_v1', KEY_SET='wb_ledger_settings_v1', KEY_SYNC='wb_ledger_sync_v1';
 /* v37 版本号：显示在设置页「关于 · 版本」，用于判断手机是否还在跑旧缓存 */
-const APP_VERSION='v49-cleaner-bigger';
+const APP_VERSION='v50-income-day-detail';
 
 /* v38 删除墓碑（tombstone）：记录已被删除的流水 id + 删除时刻。
    为什么需要：同步用的是「按 id 取并集」的 mergeById，它天然不会删除任何东西——
@@ -1730,7 +1771,9 @@ function renderIncomeMix(){
   const el=document.getElementById('incomeMix');
   if(!el) return;
   const totals={}; let sum=0;
-  S.tx.filter(t=>t.direction==='in' && isCoreTx(t)).forEach(t=>{
+  /* v50：与每日明细口径一致——按仪表盘当前月份过滤（原来显示全部月份，点进去对不上） */
+  S.tx.filter(t=>t.direction==='in' && isCoreTx(t) &&
+    (VIEW_MONTH==='全部' || monthKey(t.ts)===VIEW_MONTH)).forEach(t=>{
     const c=t.category||'其他收入'; const v=Number(t.amount)||0;
     totals[c]=(totals[c]||0)+v; sum+=v;
   });
@@ -1745,10 +1788,11 @@ function renderIncomeMix(){
     const seg=`<circle cx="60" cy="60" r="${R}" fill="none" stroke="${col}" stroke-width="15" stroke-dasharray="${len.toFixed(1)} ${(C-len).toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}" transform="rotate(-90 60 60)"/>`;
     off+=len; return seg;
   }).join('');
-  const legend=entries.map((e,i)=>`<div style="display:flex;align-items:center;gap:8px;font-size:13px">
+  const legend=entries.map((e,i)=>`<div class="im-legend" role="button" tabindex="0" data-income-cat="${escapeHtml(e[0])}" title="点看每日明细" style="display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 4px">
     <span style="width:10px;height:10px;border-radius:50%;background:${colors[i%colors.length]};flex:none"></span>
     <span style="flex:1;color:var(--ink)">${escapeHtml(e[0])}</span>
     <span style="color:var(--ink-soft);font-variant-numeric:tabular-nums">${fmt2(e[1])} · ${Math.round(e[1]/sum*100)}%</span>
+    <span class="im-go">›</span>
   </div>`).join('');
   el.innerHTML=`<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center">
     <div style="position:relative;width:120px;height:120px;flex:none">
@@ -1763,6 +1807,100 @@ function renderIncomeMix(){
     </div>
     <div style="flex:1;min-width:170px;display:flex;flex-direction:column;gap:7px">${legend}</div>
   </div>`;
+}
+
+/* ===== v50 收入每日明细：点收入占比图例进入 ===== */
+var INCOME_DAY_CAT='';
+function openIncomeDay(cat){
+  INCOME_DAY_CAT=cat||'';
+  var sheet=document.getElementById('incomeDaySheet');
+  if(!sheet) return;
+  sheet.style.display='flex'; sheet.setAttribute('aria-hidden','false');
+  document.body.style.overflow='hidden';
+  renderIncomeDay();
+}
+function closeIncomeDay(){
+  var sheet=document.getElementById('incomeDaySheet');
+  if(!sheet) return;
+  sheet.style.display='none'; sheet.setAttribute('aria-hidden','true');
+  document.body.style.overflow='';
+}
+function renderIncomeDay(){
+  var body=document.getElementById('incomeDayBody');
+  var title=document.getElementById('incomeDayTitle');
+  if(!body) return;
+  var cat=INCOME_DAY_CAT;
+  var scope=VIEW_MONTH==='全部' ? '全部' : (VIEW_MONTH===monthKey(Date.now()) ? '本月' : VIEW_MONTH.split('-')[1]+'月');
+  if(title) title.textContent=scope+' · '+cat+' 每日明细';
+  var inScope=function(t){ return VIEW_MONTH==='全部' || monthKey(t.ts)===VIEW_MONTH; };
+
+  /* 外事办净收入：净额是 FIFO 核销结果，按天还原成回款/垫付流水 */
+  if(cat==='外事办净收入'){
+    var net=workNetAt(VIEW_MONTH);
+    var flow=(S.tx||[]).filter(function(t){ return isWorkTx(t) && inScope(t); })
+      .sort(function(a,b){ return b.ts-a.ts; });
+    var h='<div class="id-net"><div class="l">外事办净收入 · 回款超出垫付的部分</div><div class="v">'+fmt2(net)+'</div></div>';
+    if(!flow.length){
+      h+='<div class="sd-empty">这个范围还没有外事办往来记录～<br>去「记账 → 外事办」记一笔试试。</div>';
+    }else{
+      var fout=flow.filter(function(t){return t.direction==='out';}).reduce(function(a,t){return a+(Number(t.amount)||0);},0);
+      var fin=flow.filter(function(t){return t.direction==='in';}).reduce(function(a,t){return a+(Number(t.amount)||0);},0);
+      h+='<div class="sd-sum"><span>共 '+flow.length+' 笔往来 · 垫付 '+fmt2(fout)+' / 回款 '+fmt2(fin)+'</span></div>';
+      h+=flow.map(function(t){
+        var d=new Date(t.ts);
+        var md=(d.getMonth()+1)+'/'+d.getDate();
+        var wd=['日','一','二','三','四','五','六'][d.getDay()];
+        var isIn=t.direction==='in';
+        var note=escapeHtml(t.note||'');
+        var kind=isIn?'回款':'垫付';
+        return '<div class="sd-row" style="padding:10px 12px">'+
+          '<div class="sd-date">'+md+'<small>周'+wd+'</small></div>'+
+          '<div class="sd-main"><div class="sd-cat">'+kind+' <span style="font-size:11.5px;font-weight:600;color:var(--ink-soft)">'+escapeHtml(t.category||'')+'</span></div>'+
+          (note?'<div class="sd-note">'+note+'</div>':'')+'</div>'+
+          '<div class="sd-amt '+(isIn?'in':'out')+'">'+(isIn?'+':'−')+fmt2(t.amount)+'</div></div>';
+      }).join('');
+      h+='<div style="font-size:12.5px;color:var(--ink-soft);line-height:1.7;padding:12px 4px 0">净额按 FIFO 核销算出：回款先冲最早的垫付，超出部分才算净收入。上面列出每一笔往来，方便你核对净额怎么来的。</div>';
+    }
+    body.innerHTML=h;
+    return;
+  }
+
+  /* 普通收入分类：按天聚合，点某天展开逐笔 */
+  var list=(S.tx||[]).filter(function(t){
+    return t && t.direction==='in' && isCoreTx(t) && inScope(t) && (t.category||'其他收入')===cat;
+  }).sort(function(a,b){ return b.ts-a.ts; });
+  if(!list.length){
+    body.innerHTML='<div class="sd-empty">这个范围还没有「'+escapeHtml(cat)+'」的收入记录～<br>去「记账 → 收入」记一笔试试。</div>';
+    return;
+  }
+  var byDay={};
+  list.forEach(function(t){
+    var k=dateOnly(t.ts);
+    (byDay[k]||(byDay[k]={sum:0,items:[]})).items.push(t);
+    byDay[k].sum+=Number(t.amount)||0;
+  });
+  var keys=Object.keys(byDay).sort().reverse();
+  var total=list.reduce(function(a,t){return a+(Number(t.amount)||0);},0);
+  var html='<div class="sd-sum"><span>'+scope+'共 '+list.length+' 笔 · 覆盖 '+keys.length+' 天</span><b>'+fmt2(total)+'</b></div>';
+  html+=keys.map(function(k,i){
+    var g=byDay[k];
+    var d=new Date(k+'T12:00:00');
+    var md=(d.getMonth()+1)+'/'+d.getDate();
+    var wd=['日','一','二','三','四','五','六'][d.getDay()];
+    var items=g.items.map(function(t){
+      var note=escapeHtml(t.note||'');
+      var tag='';
+      if(cat==='KFC兼职' && note.indexOf('节假日')>=0) tag='<span style="color:#B46A18;font-weight:700"> · 节假日</span>';
+      return '<div class="id-item"><div class="d">'+escapeHtml(t.category||'收入')+tag+(note?'<small>'+note+'</small>':'')+'</div>'+
+        '<div class="a">'+fmt2(t.amount)+'</div></div>';
+    }).join('');
+    return '<button type="button" class="id-day" data-day="'+i+'">'+
+      '<div class="id-date">'+md+'<small>周'+wd+'</small></div>'+
+      '<div class="id-sum">'+escapeHtml(cat)+'<span class="id-cnt">'+g.items.length+' 笔</span></div>'+
+      '<div class="id-amt">'+fmt2(g.sum)+'</div></button>'+
+      '<div class="id-items" id="idItems'+i+'" style="display:none">'+items+'</div>';
+  }).join('');
+  body.innerHTML=html;
 }
 
 /* ===== 仪表盘新模块：月度结算 + 支出三件套 + 快记 8 网格 ===== */
@@ -2781,9 +2919,37 @@ async function boot(){
   if(_sSeg) _sSeg.querySelectorAll('button').forEach(function(b){
     b.onclick = function(){ SETTLE_DETAIL_TYPE = b.dataset.type; renderSettleDetail(); };
   });
+  // v50 收入每日明细：占比图例点击 / 键盘进入 / 返回 / 展开某天
+  var _im=document.getElementById('incomeMix');
+  if(_im){
+    _im.addEventListener('click', function(e){
+      var el=e.target.closest('.im-legend');
+      if(el) openIncomeDay(el.getAttribute('data-income-cat'));
+    });
+    _im.addEventListener('keydown', function(e){
+      if(e.key==='Enter' || e.key===' '){
+        var el=e.target.closest('.im-legend');
+        if(el){ e.preventDefault(); openIncomeDay(el.getAttribute('data-income-cat')); }
+      }
+    });
+  }
+  var _idBack=document.getElementById('incomeDayBack');
+  if(_idBack) _idBack.onclick = closeIncomeDay;
+  var _idBody=document.getElementById('incomeDayBody');
+  if(_idBody) _idBody.addEventListener('click', function(e){
+    var d=e.target.closest('.id-day');
+    if(!d) return;
+    var box=document.getElementById('idItems'+d.getAttribute('data-day'));
+    if(box) box.style.display = (box.style.display==='none') ? 'block' : 'none';
+  });
+  // 点遮罩空白处关闭
+  var _idSheet=document.getElementById('incomeDaySheet');
+  if(_idSheet) _idSheet.addEventListener('click', function(e){
+    if(e.target===_idSheet) closeIncomeDay();
+  });
   // Esc 关闭（桌面端便利）
   document.addEventListener('keydown', function(e){
-    if(e.key==='Escape') closeSettleDetail();
+    if(e.key==='Escape'){ closeSettleDetail(); closeIncomeDay(); }
   });
 }
 function renderCloudWarn(){
